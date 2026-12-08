@@ -10,6 +10,17 @@ public partial class FrameRandom : RefCounted
     private readonly RandomStream stream = new(0);
 
     public void Reseed(long seed) => stream.Reseed(unchecked((ulong)seed));
+    public string GetSubSeedDerivation() => RandomStream.SubSeedDerivation;
+    public long DeriveSubSeed(long masterSeed, string key)
+        => unchecked((long)RandomStream.DeriveSeed(unchecked((ulong)masterSeed), key));
+    public void ReseedSub(long masterSeed, string key)
+        => stream.ReseedSub(unchecked((ulong)masterSeed), key);
+    public FrameRandom CreateSubStream(long masterSeed, string key)
+    {
+        var sub = new FrameRandom();
+        sub.ReseedSub(masterSeed, key);
+        return sub;
+    }
     public int NextInt(int exclusiveMaximum) => stream.NextInt(exclusiveMaximum);
     public byte[] ExportState() => stream.ExportState();
     public string GetAlgorithm() => RandomStream.Algorithm;

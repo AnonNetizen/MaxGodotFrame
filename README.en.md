@@ -8,8 +8,8 @@ A lightweight foundational plugin for Godot 4.7+ .NET scoped strictly to two dom
 
 | Module | Capabilities | Component |
 |---|---|---|
-| Deterministic RNG (Pure C# Core) | Isolated `xoshiro256**` + SplitMix64 instances, unbiased `NextInt` rejection sampling, 32-byte little-endian state export/import | [RandomStream](core/RandomStream.cs) |
-| Godot RNG Wrapper | Variant-friendly wrapper for GDScript and Godot nodes (signed 64-bit `long` seeds and `PackedByteArray` state) | [FrameRandom](runtime/FrameRandom.cs) |
+| Deterministic RNG (Pure C# Core) | Isolated `xoshiro256**` + SplitMix64 instances, UTF-8 keyed deterministic sub-seed derivation, unbiased `NextInt` rejection sampling, 32-byte little-endian state export/import | [RandomStream](core/RandomStream.cs) |
+| Godot RNG Wrapper | Variant-friendly wrapper for GDScript and Godot nodes (signed 64-bit `long` seeds, sub-stream derivation, and `PackedByteArray` state) | [FrameRandom](runtime/FrameRandom.cs) |
 | Music & SFX Playback | Single-channel BGM with resume-same-stream guard, voice-capped SFX pool (`MaxVoices` 1–32), tree-pause semantics & bus routing | [FrameAudio](runtime/FrameAudio.cs) |
 
 ## Installation & Build
@@ -26,7 +26,8 @@ A lightweight foundational plugin for Godot 4.7+ .NET scoped strictly to two dom
 
 - **Algorithm & Unbiased Sampling**: [RandomStream](core/RandomStream.cs) implements `xoshiro256starstar-splitmix64-v1`, seeding four 64-bit state words via SplitMix64. `NextInt(int exclusiveMaximum)` uses rejection sampling over `[0, exclusiveMaximum)` to eliminate modulo bias.
 - **Exact State Snapshots**: `ExportState()` returns a fresh 32-byte little-endian buffer; `ImportState(algorithm, state)` validates the algorithm identifier, length, and non-zero state before mutating the stream (throwing `ArgumentException` cleanly on invalid input). Always persist both the algorithm ID and the 32-byte state rather than the initial seed alone.
-- **Godot / GDScript Wrapper**: [FrameRandom](runtime/FrameRandom.cs) preserves all 64 seed bits in a signed `long` and serializes state as `PackedByteArray`, returning `false` with a Godot error if `RestoreState` receives invalid data.
+- **Deterministic Sub-Seed Derivation (`SubSeedDerivation`)**: `RandomStream.DeriveSeed(masterSeed, key)` implements `fnv1a64-splitmix64-v1` over the UTF-8 bytes of a non-empty key (never using process-randomized `string.GetHashCode()`); `CreateSubStream(masterSeed, key)` and `ReseedSub(masterSeed, key)` produce isolated domain streams from one master seed.
+- **Godot / GDScript Wrapper**: [FrameRandom](runtime/FrameRandom.cs) preserves all 64 seed bits in a signed `long`, serializes state as `PackedByteArray`, and exposes `GetSubSeedDerivation()`, `DeriveSubSeed(masterSeed, key)`, `ReseedSub(masterSeed, key)`, and `CreateSubStream(masterSeed, key)`, returning `false` with a Godot error if `RestoreState` receives invalid data.
 
 ```csharp
 using MaxGodotFrame.Random;
@@ -38,6 +39,9 @@ int firstRoll = rng.NextInt(10);
 var restored = new RandomStream(0);
 restored.ImportState(RandomStream.Algorithm, saved);
 // restored.NextInt(10) == firstRoll
+
+var shopRng = RandomStream.CreateSubStream(42, "shop");
+var combatRng = RandomStream.CreateSubStream(42, "combat");
 ```
 
 ```gdscript
@@ -47,6 +51,10 @@ var saved: PackedByteArray = rng.ExportState()
 var value: int = rng.NextInt(10)
 assert(rng.RestoreState(rng.GetAlgorithm(), saved))
 assert(rng.NextInt(10) == value)
+
+var shop_rng = rng.CreateSubStream(42, "shop")
+var combat_rng = rng.CreateSubStream(42, "combat")
+assert(rng.DeriveSubSeed(42, "shop") != rng.DeriveSubSeed(42, "combat"))
 ```
 
 > Each stream instance is single-threaded; independent instances never share global state.
